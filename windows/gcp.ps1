@@ -149,16 +149,16 @@ function Select-WithFzf {
     }
 
     $tabStop = $maxColumnWidth + 1
-    $selected = @($Options) | & fzf '--prompt=> ' '--height=100%' '--layout=default' '--border' "--tabstop=$tabStop"
+    $selected = @($Options) | & fzf '--prompt=> ' '--height=100%' '--layout=default' '--border' '--multi' '--bind=space:toggle' "--tabstop=$tabStop"
 
     if ($LASTEXITCODE -eq 1 -or $LASTEXITCODE -eq 130) {
-        return ''
+        return @()
     }
     if ($LASTEXITCODE -ne 0) {
         throw "fzf failed with code $LASTEXITCODE."
     }
 
-    return ($selected -join [Environment]::NewLine).Trim()
+    return @($selected | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 }
 
 function Remove-EnvironmentVariables {
@@ -279,33 +279,35 @@ Assert-Dependencies
 
 $cache = Get-Cache
 $selectionData = Get-FunctionOptions $cache
-$option = ''
+$selectedOptions = @()
 
-while ([string]::IsNullOrEmpty($option)) {
-    $option = Select-WithFzf $selectionData.options
-    if ([string]::IsNullOrEmpty($option)) {
+while ($selectedOptions.Count -eq 0) {
+    $selectedOptions = @(Select-WithFzf $selectionData.options)
+    if ($selectedOptions.Count -eq 0) {
         $cache = Refresh-Cache
         $selectionData = Get-FunctionOptions $cache
     }
 }
 
-if (-not $selectionData.functionsByOption.ContainsKey($option)) {
-    exit 0
-}
+foreach ($option in $selectedOptions) {
+    if (-not $selectionData.functionsByOption.ContainsKey($option)) {
+        continue
+    }
 
-$function = $selectionData.functionsByOption[$option]
-$projectId = ($option -split "`t", 2)[0]
-$functionType = Get-FunctionType $function
-$functionId = [string] $function.id
-$dashboardUrl = Get-DashboardUrl $projectId $function
+    $function = $selectionData.functionsByOption[$option]
+    $projectId = ($option -split "`t", 2)[0]
+    $functionType = Get-FunctionType $function
+    $functionId = [string] $function.id
+    $dashboardUrl = Get-DashboardUrl $projectId $function
 
-Write-Host ''
-Write-Host ("Project: {0}" -f $projectId) -ForegroundColor Cyan
-Write-Host ("Name:    {0}" -f $functionId) -ForegroundColor Cyan
-Write-Host ("Type:    {0}" -f $functionType) -ForegroundColor Cyan
-Write-Host ''
-Write-Host "Dashboard: $dashboardUrl" -ForegroundColor DarkGray
+    Write-Host ''
+    Write-Host ("Project: {0}" -f $projectId) -ForegroundColor Cyan
+    Write-Host ("Name:    {0}" -f $functionId) -ForegroundColor Cyan
+    Write-Host ("Type:    {0}" -f $functionType) -ForegroundColor Cyan
+    Write-Host ''
+    Write-Host "Dashboard: $dashboardUrl" -ForegroundColor DarkGray
 
-if (Test-PropertyValue $function 'httpsTrigger') {
-    Write-Host "Endpoint: $($function.uri)" -ForegroundColor DarkGray
+    if (Test-PropertyValue $function 'httpsTrigger') {
+        Write-Host "Endpoint: $($function.uri)" -ForegroundColor DarkGray
+    }
 }
